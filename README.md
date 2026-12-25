@@ -57,7 +57,7 @@ jobs:
 | `out-dir` | `labelixa-out` | Report and PNG directory. |
 | `api-key` | (empty) | Labelixa API key — use a repository secret. |
 | `api-url` | `https://api.labelixa.com` | On-premise installations. |
-| `cli-version` | `0.3.0` | Version of the `labelixa` npm package to run. |
+| `cli-version` | `0.4.0` | Version of the `labelixa` npm package to run. |
 | `working-directory` | `.` | Where the globs are resolved. |
 
 ## Outputs
