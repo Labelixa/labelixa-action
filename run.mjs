@@ -30,6 +30,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { ERROR_FIELD } from "./contract.js";
+
 const env = process.env;
 const input = (name, fallback = "") => (env[`INPUT_${name}`] ?? fallback).toString().trim();
 const flag = (name, fallback) => {
@@ -50,7 +52,7 @@ const render = flag("RENDER", true);
 const previews = flag("PREVIEWS", false);
 const badge = flag("BADGE", false);
 const outDir = input("OUT_DIR", "labelixa-out") || "labelixa-out";
-const cliVersion = input("CLI_VERSION", "0.3.0") || "0.3.0";
+const cliVersion = input("CLI_VERSION", "0.4.0") || "0.4.0";
 // Trailing slashes are stripped with a loop, not /\/+$/ (polynomial
 // backtracking on a long run of slashes; the URL is workflow configuration).
 let apiUrl = env.LABELIXA_API_URL || "https://api.labelixa.com";
@@ -62,6 +64,27 @@ const RULES_BASE = "https://labelixa.com/zpl/rules/";
 const SITE = apiUrl === "https://api.labelixa.com" ? "https://labelixa.com" : apiUrl;
 const BADGE_AUD = "labelixa.com";   // must match the API's LABELIXA_ROZET_AUD
 const EXIT = { OK: 0, FINDINGS: 1, USAGE: 2, API: 3 };
+
+/**
+ * An error sentence when the API key (or the badge token) would travel
+ * readable on the network; null when the address is fine.
+ */
+function transportProblem(url) {
+  let u;
+  try { u = new URL(url); } catch { return `api-url is not a URL: ${url}`; }
+  if (u.protocol === "https:") return null;
+  const host = u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  if (u.protocol === "http:" && (host === "localhost" || host === "::1"
+      || /^127(\.\d{1,3}){3}$/.test(host))) return null;
+  return `refusing to send credentials to ${url}: api-url must be https `
+    + "(plain http is accepted only for localhost)";
+}
+
+// Workflow commands are read line by line and split at "," and ":"; a file
+// name in a pull request may contain any of these. Same escaping as the
+// official toolkit.
+const escData = (s) => String(s ?? "").replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+const escProp = (s) => escData(s).replace(/:/g, "%3A").replace(/,/g, "%2C");
 
 // ------------------------------------------------------------------ cli
 // A version or range, never a URL, path or tarball spec: the value is
@@ -126,6 +149,8 @@ async function snippet(zpl) {
   try {
     const res = await fetch(`${apiUrl}/v1/snippets`, {
       method: "POST",
+      // fetch keeps X-API-Key when a redirect changes the host.
+      redirect: "manual",
       headers: { "Content-Type": "application/json", "X-Client": "action/1",
                  ...(apiKey ? { "X-API-Key": apiKey } : {}) },
       body: JSON.stringify({ zpl, dpmm: Number(dpmm), width: Number(width),
@@ -169,6 +194,7 @@ async function reportBadge(status, files, totals) {
   try {
     res = await fetch(`${apiUrl}/v1/badges/ci`, {
       method: "POST",
+      redirect: "manual",
       headers: { "Content-Type": "application/json", "X-Client": "action/1",
                  Authorization: `Bearer ${token}` },
       body: JSON.stringify({ status, files, errors: totals.error, warnings: totals.warning,
@@ -222,8 +248,32 @@ function beforeVersion(sha, file) {
   }
 }
 
+/**
+ * The sentence of an API error. The CLI's JSON report carries the server's
+ * error body as it came; the API answers an error with
+ * `{"<ERROR_FIELD>": "sentence"}`, and the job summary used to show that raw
+ * JSON. Only the sentence is kept; any other text is kept as it came.
+ */
+function errorText(raw) {
+  const text = String(raw ?? "");
+  try {
+    const body = JSON.parse(text);
+    if (body && typeof body === "object" && typeof body[ERROR_FIELD] === "string") {
+      return body[ERROR_FIELD];
+    }
+  } catch {
+    // Not JSON: keep the raw text.
+  }
+  return text;
+}
+
 // ------------------------------------------------------------------- main
 async function main() {
+  const problem = apiKey || badge ? transportProblem(apiUrl) : null;
+  if (problem) {
+    console.error(`labelixa-action: ${escData(problem)}`);
+    return EXIT.USAGE;
+  }
   mkdirSync(outDir, { recursive: true });
 
   const lint = cli(["validate", ...files, "--json", "--fail-on", failOn, ...sizeArgs()]);
@@ -242,7 +292,8 @@ async function main() {
   const reportPath = join(outDir, "report.json");
   writeFileSync(reportPath, JSON.stringify(report, null, 1) + "\n");
 
-  const results = report.results || [];
+  const results = (report.results || []).map((r) => (
+    r.error ? { ...r, error: errorText(r.error) } : r));
   const clean = results.filter((r) => r.ok !== false && !r.error);
   const withApiError = results.filter((r) => r.error);
 
@@ -352,7 +403,8 @@ async function main() {
       const kind = d.severity === "error" ? "error" : d.severity === "warning" ? "warning" : "notice";
       const msg = `${d.code}: ${d.mesaj || d.message_key || ""} (${RULES_BASE}${d.code})`
         .replace(/[\r\n]/g, " ");
-      console.log(`::${kind} file=${r.file},line=${d.line || 1},col=${d.col || 1},title=${d.code}::${msg}`);
+      console.log(`::${kind} file=${escProp(r.file)},line=${Number(d.line) || 1},`
+        + `col=${Number(d.col) || 1},title=${escProp(d.code)}::${escData(msg)}`);
     }
   }
   console.log(`labelixa-action: ${clean.length}/${results.length} file(s) clean at --fail-on ${failOn}`);

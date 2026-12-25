@@ -1,12 +1,13 @@
 {
   "name": "labelixa-action",
-  "version": "1.0.2",
+  "version": "1.0.4",
   "private": true,
   "description": "GitHub Action: lint and preview ZPL/EPL/TSPL/CPCL label files with the Labelixa CLI.",
   "type": "module",
   "files": [
     "action.yml",
     "run.mjs",
+    "contract.js",
     "README.md",
     "LICENSE"
   ],

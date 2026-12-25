@@ -4,6 +4,24 @@ All notable changes to the Labelixa ZPL Lint action are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.0.4] - 2026-12-24
+
+### Security
+- An `api-url` that is not https is refused when `api-key` or `badge` is
+  used (plain http is accepted only for localhost).
+- Direct API calls do not follow redirects, and `cli-version` defaults to
+  `0.4.0`, which has the same two protections for every other call.
+- File names are escaped in annotations: a name with a line break in a
+  pull request could inject workflow commands.
+
+## [1.0.3] - 2026-10-20
+
+### Changed
+- The job summary shows an API error as the server's sentence only. The
+  CLI report carries the error body as it came (a small JSON object), and
+  the summary table used to print that JSON. Text that is not JSON is
+  still shown as it came; `report.json` is written as the CLI produced it.
+
 ## [1.0.2] - 2026-10-19
 
 ### Fixed
